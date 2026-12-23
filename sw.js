@@ -1,7 +1,7 @@
 /* Service worker : met l'application en cache pour un fonctionnement hors ligne.
    Il ne touche jamais aux données (stockées dans IndexedDB). Changer VERSION à chaque mise à jour. */
-const VERSION = 'pilotage-v1.1.0';
-const FILES = ['./', './index.html', './css/app.css', './css/theme.css', './js/core.js', './js/schema.js', './js/ui.js', './js/views.js', './js/app.js',
+const VERSION = 'pilotage-v1.3.0';
+const FILES = ['./', './index.html', './css/app.css', './css/theme.css', './js/core.js', './js/schema.js', './js/ui.js', './js/views.js', './js/meetings.js', './js/app.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 self.addEventListener('install', ev => { ev.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', ev => { ev.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))).then(() => self.clients.claim())); });

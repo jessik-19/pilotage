@@ -1,6 +1,6 @@
 # Pilotage — application personnelle de gestion de projets et de mémoire professionnelle
 
-Version 1.1 — 30 novembre 2026 (thème « Aurore », écran « Ce qu'il me reste »)
+Version 1.3 — 21 décembre 2026 (onglet « Où j'en suis », portfolio retiré)
 
 Application web installable (PWA) qui fonctionne sur ordinateur et sur téléphone, **sans serveur, sans compte et sans connexion Internet**. Toutes les données restent dans le navigateur de l'appareil (base IndexedDB). Rien n'est envoyé sur le réseau : la politique de sécurité intégrée à la page (`Content-Security-Policy`, `connect-src 'self'`) interdit techniquement tout envoi vers un service externe.
 
@@ -58,11 +58,13 @@ Après installation, l'application fonctionne hors ligne.
 
 | Besoin | Où |
 |---|---|
+| Savoir où j'en suis sur un projet (en revenant des cours) | Fiche projet → onglet **Où j'en suis** (ouvert par défaut) : ce qu'il faut faire, point actuel daté, prochaine étape, chronologie des avancées et évolutions. **Noter une avancée** crée une entrée du Journal de travail rattachée au projet et peut remplacer la prochaine étape |
 | Voir d'un coup d'œil ce qu'il reste (téléphone, métro) | **Ce qu'il me reste** (onglet « Reste » en bas sur téléphone) : tâches réalisables groupées par projet, en couleurs ; filtres Réalisables / En attente / Tout |
 | Savoir quoi faire maintenant | **Tableau de bord → Mes priorités** : les 3 actions réalisables les plus importantes |
 | Planifier la journée | ☼ sur une tâche = « prévue aujourd'hui » ; écran **Aujourd'hui** |
 | Noter une demande en réunion | Touche **N** ou bouton **＋** → Boîte de réception ; à transformer plus tard en tâche, projet, attente, décision… |
 | Préparer le daily | **Préparer mon daily** : synthèse modifiable générée depuis le journal et les tâches |
+| Préparer une réunion | **Réunions** : ordre du jour, infos à apporter, puis **Préparer** génère la fiche (retours à demander aux participants, décisions à faire valider, point par projet, suites de la dernière réunion). **📅** ajoute la réunion à ton calendrier avec un rappel la veille et avant la réunion, même application fermée |
 | Suivre les retours attendus | **En attente de** : regroupés par personne, relances, clôture avec réponse |
 | Retrouver une règle métier | **Décisions métier** ou recherche |
 | Ne pas refaire un test | **Tests** (ou onglet Tests du projet) |
@@ -109,8 +111,6 @@ Recommandation : une sauvegarde chiffrée par semaine, rangée dans un emplaceme
 
 Le fichier de données initiales n'est pas inclus dans ce dépôt : il est conservé hors ligne, sur l'appareil, et s'importe au premier lancement (Paramètres → Sauvegarde et export → Choisir un fichier).
 
----
-
 ## 7. Architecture et choix techniques
 
 | Choix | Raison |
@@ -118,11 +118,11 @@ Le fichier de données initiales n'est pas inclus dans ce dépôt : il est conse
 | HTML/CSS/JavaScript sans framework ni compilation | Aucun outil à installer, aucune dépendance qui vieillit : le code s'ouvre et se modifie dans n'importe quel éditeur, dans 5 ans comme aujourd'hui. |
 | IndexedDB (navigateur) | Persistance réelle après fermeture, redémarrage et mise à jour ; fonctionne hors ligne ; aucune donnée ne quitte l'appareil. Demande de « stockage persistant » au navigateur. Repli automatique sur localStorage si IndexedDB est indisponible. |
 | PWA (manifest + service worker) | Une seule application pour ordinateur et téléphone, installable, hors ligne. |
-| Modèle générique par entités | Chaque type (projet, tâche, réunion, décision, attente, journal, source, étape technique, ressource, test, erreur, compétence, apprentissage, certification, portfolio, boîte de réception, modèle, espace) est décrit dans `schema.js` ; formulaires, fiches, recherche, CSV et historique sont générés à partir de cette description. Ajouter un champ = une ligne. |
+| Modèle générique par entités | Chaque type (projet, tâche, réunion, décision, attente, journal, source, étape technique, ressource, test, erreur, compétence, apprentissage, certification, boîte de réception, modèle, espace) est décrit dans `schema.js` ; formulaires, fiches, recherche, CSV et historique sont générés à partir de cette description. Ajouter un champ = une ligne. |
 | Relations par identifiant | Une tâche référence son projet, sa tâche parente, ses dépendances, sa réunion, sa décision : aucune recopie. Une source ou une ressource peut être liée à plusieurs projets. |
 | Export JSON complet + chiffrement WebCrypto | Propriété des données, migration possible vers une autre solution, transfert sûr entre appareils. |
 
-Modèle de données (correspondance avec le §58 du cahier des charges) : Workspaces, Projects (programmes / projets / sous-projets via `level` + `parentId`), Tasks (+ dépendances, sous-tâches), Meetings, Decisions (+ versions), FollowUps, DataSources (+ dictionnaire de colonnes), TechnicalSteps, Resources (+ versions), Tests, Issues, ActivityLogs (journal), Skills (+ preuves), Learnings, Certifications, PortfolioItems (+ autorisations séparées captures / données / résultats / code), Inbox, Templates, AuditLogs (historique). Blockers = statut de tâche + raison + attentes liées ; Deliverables = ressources de type Livrable ; Tags = champs multi-valeurs.
+Modèle de données (correspondance avec le §58 du cahier des charges) : Workspaces, Projects (programmes / projets / sous-projets via `level` + `parentId`), Tasks (+ dépendances, sous-tâches), Meetings, Decisions (+ versions), FollowUps, DataSources (+ dictionnaire de colonnes), TechnicalSteps, Resources (+ versions), Tests, Issues, ActivityLogs (journal), Skills (+ preuves), Learnings, Certifications, Inbox, Templates, AuditLogs (historique). Blockers = statut de tâche + raison + attentes liées ; Deliverables = ressources de type Livrable ; Tags = champs multi-valeurs.
 
 ---
 
@@ -137,6 +137,14 @@ Modèle de données (correspondance avec le §58 du cahier des charges) : Worksp
 
 ## 9. Feuille de route
 
-- **V1 (livrée)** : tout le socle « indispensable » du §63, plus — déjà disponibles — sources avec dictionnaire, étapes techniques, tests, base d'erreurs, compétences et preuves, apprentissages, certifications, fiches portfolio, calendrier, bilans exportables, modèles, tâches récurrentes.
+- **V1 (livrée)** : tout le socle « indispensable » du §63, plus — déjà disponibles — sources avec dictionnaire, étapes techniques, tests, base d'erreurs, compétences et preuves, apprentissages, certifications, calendrier, bilans exportables, modèles, tâches récurrentes.
 - **V2** : vue timeline, éditeur de documentation plus riche, pièces jointes stockées dans l'application, sélection de projets pour générer une synthèse CV, rappels sous forme de notifications.
 - **V3** : assistant IA *facultatif* interrogeant vos données (désactivé par défaut, uniquement avec votre accord explicite et si l'entreprise l'autorise), synchronisation automatique entre appareils si un hébergement autorisé est retenu, analyse de charge.
+
+
+---
+
+## Nouveautés 1.3
+
+- **Portfolio retiré** (menu, onglet projet, champ « Statut portfolio », listes et rappel associés). Les anciennes valeurs éventuellement présentes dans une sauvegarde sont simplement ignorées.
+- **Onglet « Où j'en suis »** sur chaque projet. Nouveaux champs projet (groupe « Où j'en suis ») : `brief`, `currentState`, `currentStateDate`, `nextStep`, `nextStepDate`. Les dates se remplissent automatiquement quand le texte change. La chronologie est calculée (rien n'est stocké en double) à partir du journal, des tâches terminées (`doneDate`), décisions, tests, réunions passées, attentes (demande / réponse), dates de lancement / clôture et changements de statut de l'historique. Les éléments sans date sont regroupés sous « Date non renseignée » : aucune date n'est inventée.
