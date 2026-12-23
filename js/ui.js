@@ -206,7 +206,7 @@ P.edit = (type, recOrId, prefill = {}, opts = {}) => {
   const rec = typeof recOrId === 'string' ? P.get(recOrId) : recOrId;
   const isNew = !rec || !rec.id;
   const base = Object.assign({}, rec || {}, isNew ? prefill : {});
-  if (isNew) ent.fields.forEach(f => { if (base[f.k] == null && f.def != null) base[f.k] = typeof f.def === 'function' ? f.def() : f.def; });
+  ent.fields.forEach(f => { if (base[f.k] == null && f.def != null && (isNew || f.t === 'select' || f.t === 'list')) base[f.k] = typeof f.def === 'function' ? f.def() : f.def; });
   let fields = ent.fields;
   if (opts.group) fields = fields.filter(f => f.g === opts.group);
   const quickOnly = isNew && !opts.full && fields.some(f => f.quick);
@@ -268,7 +268,7 @@ P.historyHtml = (list, withTitle) => {
 P.view = id => {
   const r = P.get(id); if (!r) return;
   if (r.type === 'project') { location.hash = '#/project/' + id; return; }
-  const ent = P.ENT[r.type];
+  const ent = P.ENT[r.type]; if (!ent) return;
   const groups = [...new Set(ent.fields.map(f => f.g || ''))];
   let body = '', emptyCount = 0;
   groups.forEach(g => {
@@ -294,7 +294,7 @@ P.view = id => {
 P.recordActions = r => {
   const b = (act, label) => `<button class="btn small ghost" data-act="${act}" data-id="${r.id}">${label}</button>`;
   switch (r.type) {
-    case 'meeting': return b('meeting-task', '+ Tâche') + b('meeting-decision', '+ Décision') + b('meeting-followup', '+ Attente');
+    case 'meeting': return b('meeting-prep', '📋 Préparer') + (r.date ? b('meeting-ics', '📅 Calendrier') : '') + b('meeting-task', '+ Tâche') + b('meeting-decision', '+ Décision') + b('meeting-followup', '+ Attente');
     case 'decision': return b('decision-task', '+ Tâche liée') + (r.status !== 'Remplacée' ? b('decision-replace', 'Remplacer par une nouvelle version') : '');
     case 'task': return (P.isDone(r) ? '' : b('task-done', '✓ Terminer')) + b('task-sub', '+ Sous-tâche') + b('task-followup', '+ Attente liée') + b('task-journal', '+ Journal');
     case 'followup': return P.followupOpen(r) ? b('followup-remind', 'Noter une relance') + b('followup-close', 'Clôturer (réponse reçue)') : '';
@@ -307,7 +307,7 @@ P.recordActions = r => {
 
 P.relatedHtml = r => {
   const sec = (title, list) => list.length ? `<h4 class="grp">${title}</h4><ul class="rel">${list.map(x => `<li>${P.ENT[x.type].icon} ${P.refLink(x.id)} ${x.status ? P.statusBadge(x.type === 'task' ? 'taskStatuses' : x.type === 'followup' ? 'followupStatuses' : x.type === 'decision' ? 'decisionStatuses' : '', x.status) : ''}</li>`).join('')}</ul>` : '';
-  if (r.type === 'meeting') return sec('Tâches issues de la réunion', P.all('task').filter(t => t.meetingId === r.id)) + sec('Décisions prises', P.all('decision').filter(d => d.meetingId === r.id)) + sec('Attentes créées', P.all('followup').filter(f => f.meetingId === r.id));
+  if (r.type === 'meeting') return `<details class="more" open><summary>📋 Préparation de la réunion</summary>${P.meetingPrepHtml(r)}</details>` + sec('Tâches issues de la réunion', P.all('task').filter(t => t.meetingId === r.id)) + sec('Décisions prises', P.all('decision').filter(d => d.meetingId === r.id)) + sec('Attentes créées', P.all('followup').filter(f => f.meetingId === r.id));
   if (r.type === 'decision') return sec('Tâches liées', P.all('task').filter(t => t.decisionId === r.id)) + sec('Versions précédentes', P.all('decision').filter(d => d.replacedBy === r.id));
   if (r.type === 'task') return sec('Sous-tâches', P.all('task').filter(t => t.parentTaskId === r.id)) + sec('Tâches qui dépendent de celle-ci', P.all('task').filter(t => P.arr(t.dependsOn).includes(r.id))) + sec('Attentes qui la bloquent', P.openFollowupsFor(r)) + sec('Journal', P.all('journal').filter(j => j.taskId === r.id));
   return '';
@@ -318,8 +318,8 @@ P.table = (type, list, opts = {}) => {
   const ent = P.ENT[type]; const cols = opts.cols || ent.cols;
   if (!list.length) return `<div class="empty">${opts.empty || 'Rien pour le moment.'}</div>`;
   const label = k => k === 'num' ? 'N°' : k === 'createdAt' ? 'Créé le' : (P.fieldOf(type, k) || { l: k }).l;
-  return `<div class="tbl-wrap"><table class="tbl sortable" data-type="${type}"><thead><tr>${cols.map(k => `<th data-sort="${k}">${e(label(k))}</th>`).join('')}</tr></thead>
-    <tbody>${list.map(r => `<tr data-open="${r.id}" class="${r.type === 'task' && P.isDone(r) ? 'done' : ''}">${cols.map(k => `<td data-label="${e(label(k))}">${P.cellValue(type, k, r)}${k === cols[1] && r.type === 'task' ? ' ' + P.stateBadge(r) : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="tbl-wrap"><table class="tbl sortable" data-type="${type}"><thead><tr>${cols.map(k => `<th data-sort="${k}">${e(label(k))}</th>`).join('')}<th class="act-col"></th></tr></thead>
+    <tbody>${list.map(r => `<tr data-open="${r.id}" class="${r.type === 'task' && P.isDone(r) ? 'done' : ''}">${cols.map(k => `<td data-label="${e(label(k))}">${P.cellValue(type, k, r)}${k === cols[1] && r.type === 'task' ? ' ' + P.stateBadge(r) : ''}</td>`).join('')}<td class="act-col"><button class="icon-btn edit-btn" data-edit="${r.id}" title="Modifier" aria-label="Modifier">✎</button></td></tr>`).join('')}</tbody></table></div>`;
 };
 P.sortTable = th => {
   const table = th.closest('table'); const idx = [...th.parentNode.children].indexOf(th);

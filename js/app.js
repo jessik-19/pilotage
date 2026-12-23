@@ -12,7 +12,7 @@ const NAV = [
     ['#/projects', '▣', 'Mes projets'], ['#/remaining', '📋', 'Ce qu\'il me reste', () => P.all('task').filter(t => !P.isDone(t) && P.taskState(t) === 'actionable').length], ['#/tasks', '☐', 'Mes tâches'], ['#/calendar', '▦', 'Calendrier'], ['#/list/followup', '⏳', 'En attente de', () => P.all('followup').filter(P.followupOpen).length]]],
   ['Mémoire professionnelle', [['#/list/meeting', '👥', 'Réunions'], ['#/list/decision', '⚖', 'Décisions métier'], ['#/list/journal', '✎', 'Journal de travail'], ['#/docs', '⚙', 'Documentation technique'],
     ['#/list/source', '⛁', 'Sources de données'], ['#/list/resource', '</>', 'Code et ressources'], ['#/list/test', '🧪', 'Tests'], ['#/list/issue', '⚠', 'Erreurs et solutions']]],
-  ['Carrière', [['#/list/skill', '★', 'Compétences'], ['#/list/learning', '🎓', 'Apprentissages'], ['#/list/certification', '🏅', 'Certifications'], ['#/list/portfolio', '◈', 'Portfolio'], ['#/reviews', '≡', 'Bilans']]],
+  ['Carrière', [['#/list/skill', '★', 'Compétences'], ['#/list/learning', '🎓', 'Apprentissages'], ['#/list/certification', '🏅', 'Certifications'], ['#/reviews', '≡', 'Bilans']]],
   ['', [['#/archives', '🗄', 'Archives'], ['#/settings', '⚙', 'Paramètres']]]
 ];
 
@@ -46,7 +46,7 @@ P.render = () => {
       case 'tasks': html = P.V.tasks(params); break;
       case 'remaining': html = P.V.remaining(params); break;
       case 'calendar': html = P.V.calendar(params); break;
-      case 'list': html = P.V.list(params, parts[1]); break;
+      case 'list': html = parts[1] === 'meeting' ? P.V.meetings(params) : P.V.list(params, parts[1]); break;
       case 'docs': html = P.V.docs(params); break;
       case 'search': html = P.V.search(params); break;
       case 'reviews': html = P.V.reviews(params); break;
@@ -135,6 +135,10 @@ const ACTIONS = {
   'test-issue': id => { const t = P.get(id); P.closeModal(); P.edit('issue', null, { title: t.title, projectId: t.projectId, symptoms: t.observed, cause: t.conclusion, status: t.status === 'Réussi' ? 'Résolu' : 'Non résolu' }); },
   'skill-evidence': id => { P.closeModal(); P.edit('skill', id, {}, { full: true }); },
   'daily': () => P.openDaily(),
+  'meeting-prep': id => { if (P.modalStack.length) P.closeModal(); P.openMeetingPrep(id); },
+  'meeting-ics': id => { const m = P.get(id); P.exportIcs([m], P.slug(m.title) + '.ics'); },
+  'meeting-ics-all': () => P.exportIcs(P.upcomingMeetings().filter(m => m.date), 'reunions-a-venir.ics'),
+  'notif-perm': async () => { if (!('Notification' in window)) return P.toast('Notifications non disponibles sur ce navigateur. Utilisez l\'export calendrier.', 'err'); const r = await Notification.requestPermission(); P.toast(r === 'granted' ? 'Notifications activées' : 'Notifications refusées'); },
   'print': () => window.print(),
   'edit-group': (id, b) => P.edit('project', id, {}, { group: b.dataset.group }),
   'project-md': id => { const p = P.get(id); P.download(P.slug((p.code || '') + ' ' + p.name) + '.md', P.projectMd(p), 'text/markdown;charset=utf-8'); },
@@ -189,7 +193,7 @@ const ACTIONS = {
     m.querySelector('[data-go]').onclick = async () => { const ids = [...m.querySelectorAll('input[type=checkbox]:checked')].map(i => i.value); P.closeModal(); for (const rid of ids) await P.save(type, { id: rid, projectIds: [...P.arr(P.get(rid).projectIds), id] }, { silent: true }); P.emit(); };
   }
 };
-const LISTS = () => ['projectStatuses', 'taskStatuses', 'priorities', 'taskTypes', 'projectLevels', 'confidentiality', 'decisionStatuses', 'followupStatuses', 'portfolioStatuses', 'permissionStatuses', 'sourceTypes', 'sourceLevels', 'resourceTypes', 'resourceStatuses', 'testStatuses', 'issueStatuses', 'skillLevels', 'learningStatuses', 'certStatuses', 'meetingKinds'];
+const LISTS = () => ['projectStatuses', 'taskStatuses', 'priorities', 'taskTypes', 'projectLevels', 'confidentiality', 'decisionStatuses', 'followupStatuses', 'sourceTypes', 'sourceLevels', 'resourceTypes', 'resourceStatuses', 'testStatuses', 'issueStatuses', 'skillLevels', 'learningStatuses', 'certStatuses', 'meetingKinds'];
 
 /* ---------- Import ---------- */
 P.importFile = async file => {
@@ -250,7 +254,7 @@ P.welcome = () => {
 };
 P.closeWelcome = () => { const w = document.getElementById('welcome'); if (w) w.remove(); };
 P.seedDefaults = async () => {
-  const ws = [['Entreprise', '💼','Professionnel', 'Interne', '#8b5cf6'], ['HETIC', '🎓', 'École', 'Personnel', '#14b8a6'], ['Formations', '📚', 'Apprentissage', 'Personnel', '#0ea5e9'], ['Certifications', '🏅', 'Apprentissage', 'Personnel', '#f59e0b'], ['Portfolio', '◈', 'Professionnel', 'Personnel', '#ec4899'], ['Personnel', '🏠', 'Personnel', 'Personnel', '#22c55e']];
+  const ws = [['Entreprise', '💼', 'Professionnel', 'Interne', '#8b5cf6'], ['HETIC', '🎓', 'École', 'Personnel', '#14b8a6'], ['Formations', '📚', 'Apprentissage', 'Personnel', '#0ea5e9'], ['Certifications', '🏅', 'Apprentissage', 'Personnel', '#f59e0b'], ['Personnel', '🏠', 'Personnel', 'Personnel', '#22c55e']];
   for (let i = 0; i < ws.length; i++) await P.save('workspace', { name: ws[i][0], icon: ws[i][1], kind: ws[i][2], confidentiality: ws[i][3], color: ws[i][4], order: i + 1, active: true }, { silent: true });
   P.emit();
 };
@@ -282,6 +286,7 @@ document.addEventListener('click', async ev => {
 });
 document.addEventListener('change', async ev => {
   const t = ev.target;
+  if (t.matches('[data-tlk]')) { document.querySelectorAll('.timeline .k-' + t.dataset.tlk).forEach(li => { li.hidden = !t.checked; }); return; }
   if (t.matches('[data-import]')) { const f = t.files[0]; t.value = ''; if (f) P.importFile(f); return; }
   if (t.matches('[data-act-change="task-status"]')) { await setTaskStatus(t.dataset.id, t.value); return; }
   if (t.matches('select.filter, input[type=date].filter')) { P.setParam(t.dataset.param, t.value); return; }
@@ -300,6 +305,13 @@ document.addEventListener('submit', async ev => {
   ev.preventDefault();
   if (qk === 'inbox') { if (!f.text.value.trim()) return; await P.save('inbox', { text: f.text.value.trim(), origin: f.origin.value.trim(), status: 'À traiter' }); P.toast('Ajouté à la boîte de réception'); }
   if (qk === 'journal') { if (!f.done.value.trim()) return; await P.save('journal', { date: P.today(), done: f.done.value.trim(), projectId: f.projectId.value }); P.toast('Ajouté au journal'); }
+  if (qk === 'progress') {
+    const done = f.done.value.trim(); if (!done) return P.toast('Écris d\'abord ce qui a avancé', 'err');
+    const next = f.next.value.trim(), pid = f.dataset.project;
+    await P.save('journal', { date: f.date.value || P.today(), done, projectId: pid, next, blocker: f.blocker.value.trim(), result: f.result.value.trim() });
+    if (next) await P.save('project', { id: pid, nextStep: next, nextStepDate: P.today() });
+    P.toast(next ? 'Avancée notée — prochaine étape mise à jour' : 'Avancée notée dans le journal');
+  }
   if (qk === 'task') { if (!f.title.value.trim()) return; await P.save('task', { title: f.title.value.trim(), projectId: f.dataset.project || '', status: todoName(), priority: 'Non définie' }); P.toast('Tâche ajoutée'); }
 });
 document.addEventListener('keydown', ev => {
@@ -319,6 +331,7 @@ P.start = async () => {
   P.onChange(() => { P.render(); P.updatePeople(); });
   P.updatePeople();
   P.render();
+  P.checkMeetingReminders();
   if (P.S.records.size === 0) P.welcome();
   if (P.S.backend !== 'indexeddb') P.toast('Stockage IndexedDB indisponible : stockage de secours utilisé. Sauvegardez régulièrement.', 'err');
   // Stockage persistant : demandé une fois, silencieusement

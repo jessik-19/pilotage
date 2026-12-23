@@ -29,11 +29,9 @@ P.DEFAULT_SETTINGS = {
     { name: 'P0', cat: 'Urgence exceptionnelle' }, { name: 'P1', cat: 'Priorité immédiate' }, { name: 'P2', cat: 'Priorité importante' },
     { name: 'P3', cat: 'À planifier' }, { name: 'P4', cat: 'Amélioration non urgente' }, { name: 'Non définie', cat: 'Arbitrage nécessaire' }
   ],
-  taskTypes: ['Analyse', 'Développement', 'Contrôle qualité', 'Reporting', 'Réunion', 'Communication', 'Documentation', 'Validation', 'Publication', 'Industrialisation', 'Maintenance', 'Apprentissage', 'Portfolio'],
+  taskTypes: ['Analyse', 'Développement', 'Contrôle qualité', 'Reporting', 'Réunion', 'Communication', 'Documentation', 'Validation', 'Publication', 'Industrialisation', 'Maintenance', 'Apprentissage'],
   projectLevels: ['Programme', 'Projet', 'Sous-projet'],
   confidentiality: ['Public', 'Personnel', 'Interne', 'Confidentiel'],
-  portfolioStatuses: ['Non évalué', 'Valorisation possible', 'À anonymiser', 'À rédiger', 'En validation', 'Prêt', 'Publié', 'Confidentiel'],
-  permissionStatuses: ['Non établie', 'À demander', 'Autorisée', 'Autorisée sous conditions', 'Refusée'],
   decisionStatuses: ['Proposée', 'À confirmer', 'Validée', 'Rejetée', 'Remplacée'],
   followupStatuses: [{ name: 'En attente', cat: 'open' }, { name: 'Relancée', cat: 'open' }, { name: 'Résolue', cat: 'closed' }, { name: 'Abandonnée', cat: 'closed' }],
   sourceTypes: ['Table Databricks', 'Vue Databricks', 'Fichier Excel', 'Fichier CSV', 'Fichier GeoJSON', 'API', 'Rapport Power BI', 'Base externe', 'Autre'],
@@ -50,7 +48,7 @@ P.DEFAULT_SETTINGS = {
   inactivityDays: 14,
   backupReminderDays: 7,
   theme: 'auto',
-  automations: { inactive: true, overdue: true, followupReminder: true, backup: true, portfolioAfterClose: true }
+  automations: { inactive: true, overdue: true, followupReminder: true, backup: true, meetingReminder: true }
 };
 P.mergeSettings = s => {
   const d = JSON.parse(JSON.stringify(P.DEFAULT_SETTINGS));
@@ -109,8 +107,14 @@ P.ENT = {
         { k: 'dueDate', l: 'Échéance', t: 'date', more: true },
         { k: 'closedDate', l: 'Date de clôture', t: 'date', more: true },
         { k: 'abandonReason', l: 'Justification (abandon / pause)', t: 'textarea', more: true },
-        { k: 'portfolioStatus', l: 'Statut portfolio', t: 'list', list: 'portfolioStatuses', def: 'Non évalué', more: true },
         { k: 'color', l: 'Couleur du projet (facultatif)', t: 'color', more: true }
+      ]),
+      ...G('Où j\'en suis', [
+        { k: 'brief', l: 'Ce qu\'il faut faire (ou fallait faire) — en quelques lignes', t: 'md', ph: 'ex. Calculer chaque mois la prime traction des conducteurs Stretto à partir des services agents, et livrer un fichier exploitable à la paie.' },
+        { k: 'currentState', l: 'Où j\'en suis (point actuel)', t: 'md', ph: 'Ce qui est fait, ce qui reste, ce qui bloque — écrit pour moi-même en revenant des cours.' },
+        { k: 'currentStateDate', l: 'Point mis à jour le', t: 'date' },
+        { k: 'nextStep', l: 'Prochaine étape', t: 'text', ph: 'La toute prochaine action concrète' },
+        { k: 'nextStepDate', l: 'Prochaine étape notée le', t: 'date' }
       ]),
       ...G('Besoin métier', [
         { k: 'context', l: 'Contexte', t: 'textarea' },
@@ -138,6 +142,9 @@ P.ENT = {
     beforeSave: (r, before) => {
       const cat = P.catOf('projectStatuses', r.status);
       if ((cat === 'done' || cat === 'abandoned') && (!before || before.status !== r.status) && !r.closedDate) r.closedDate = P.today();
+      // Date automatique du point « Où j'en suis » et de la prochaine étape (modifiable à la main)
+      if ((r.currentState || '') !== ((before && before.currentState) || '') && (!before || r.currentStateDate === before.currentStateDate)) r.currentStateDate = r.currentState ? P.today() : '';
+      if ((r.nextStep || '') !== ((before && before.nextStep) || '') && (!before || r.nextStepDate === before.nextStepDate)) r.nextStepDate = r.nextStep ? P.today() : '';
     }
   },
 
@@ -206,11 +213,15 @@ P.ENT = {
     fields: [
       { k: 'title', l: 'Titre', t: 'text', req: true, quick: true },
       { k: 'date', l: 'Date et heure', t: 'datetime', quick: true },
+      { k: 'duration', l: 'Durée (minutes)', t: 'number', def: 60, quick: true },
+      { k: 'reminder', l: 'Rappel', t: 'select', opts: ['Aucun', '15 min avant', '30 min avant', '1 h avant', '1 jour avant'], def: '30 min avant', quick: true },
+      { k: 'location', l: 'Lieu / lien Teams', t: 'text', quick: true },
       { k: 'kind', l: 'Type', t: 'list', list: 'meetingKinds', quick: true },
       { k: 'participants', l: 'Participants', t: 'peoples', quick: true },
       { k: 'projectIds', l: 'Projets concernés', t: 'refs', ref: 'project', quick: true },
-      { k: 'objective', l: 'Objectif', t: 'textarea' },
-      { k: 'prep', l: 'Préparation (points à aborder)', t: 'md' },
+      { k: 'objective', l: 'Objectif / sujet', t: 'textarea', quick: true },
+      { k: 'agenda', l: 'Ordre du jour (sujets dont on parlera)', t: 'md', quick: true },
+      { k: 'prep', l: 'Informations à préparer / apporter', t: 'md', quick: true },
       { k: 'notes', l: 'Notes / compte rendu', t: 'md' },
       { k: 'requests', l: 'Demandes formulées', t: 'textarea' },
       { k: 'decisionsText', l: 'Décisions prises (notes libres)', t: 'textarea' },
@@ -414,41 +425,6 @@ P.ENT = {
     ],
     cols: ['name', 'domain', 'status', 'examDate'],
     title: r => r.name || 'Certification'
-  },
-
-  portfolio: {
-    label: 'Fiche portfolio', plural: 'Portfolio', icon: '◈',
-    fields: [
-      ...G('Fiche', [
-        { k: 'publicTitle', l: 'Titre public (anonymisé)', t: 'text', req: true, quick: true },
-        { k: 'projectId', l: 'Projet interne lié', t: 'ref', ref: 'project', quick: true },
-        { k: 'status', l: 'Statut portfolio', t: 'list', list: 'portfolioStatuses', def: 'Non évalué', quick: true },
-        { k: 'context', l: 'Contexte (version publique)', t: 'textarea' },
-        { k: 'problem', l: 'Problématique', t: 'textarea' },
-        { k: 'role', l: 'Mon rôle', t: 'textarea' },
-        { k: 'technologies', l: 'Technologies', t: 'tags' },
-        { k: 'architecture', l: 'Architecture simplifiée', t: 'md' },
-        { k: 'difficulties', l: 'Difficultés', t: 'textarea' },
-        { k: 'solution', l: 'Solution', t: 'textarea' },
-        { k: 'results', l: 'Résultats communicables', t: 'textarea' },
-        { k: 'skills', l: 'Compétences démontrées', t: 'textarea' },
-        { k: 'captures', l: 'Captures anonymisées (références)', t: 'textarea' },
-        { k: 'publicCode', l: 'Code public (exemples autorisés ou recréés)', t: 'textarea' },
-        { k: 'cvText', l: 'Formulation CV (à valider avant usage)', t: 'textarea' }
-      ]),
-      ...G('Confidentialité et autorisations', [
-        { k: 'permCompany', l: 'Citer l\'entreprise', t: 'list', list: 'permissionStatuses', def: 'Non établie' },
-        { k: 'permCaptures', l: 'Captures', t: 'list', list: 'permissionStatuses', def: 'Non établie' },
-        { k: 'permData', l: 'Données', t: 'list', list: 'permissionStatuses', def: 'Non établie' },
-        { k: 'permResults', l: 'Résultats / volumes', t: 'list', list: 'permissionStatuses', def: 'Non établie' },
-        { k: 'permCode', l: 'Code', t: 'list', list: 'permissionStatuses', def: 'Non établie' },
-        { k: 'anonymization', l: 'Règles d\'anonymisation (interne → public)', t: 'rows', cols: [{ k: 'info', l: 'Information' }, { k: 'internal', l: 'Version interne' }, { k: 'public', l: 'Version publique' }] },
-        { k: 'restrictions', l: 'Restrictions', t: 'textarea' },
-        { k: 'publication', l: 'Publication (date et support)', t: 'text' }
-      ])
-    ],
-    cols: ['publicTitle', 'projectId', 'status', 'permCode'],
-    title: r => r.publicTitle || 'Fiche portfolio'
   },
 
   inbox: {

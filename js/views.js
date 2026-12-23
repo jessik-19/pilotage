@@ -60,7 +60,8 @@ P.V.dashboard = () => {
     ...P.all('certification').filter(c => c.examDate && c.examDate >= today).map(c => ({ d: c.examDate, html: `🏅 ${P.refLink(c.id)}` })),
     ...fus.filter(f => f.reminderDate).map(f => ({ d: f.reminderDate, html: `⏳ Relancer ${P.refLink(f.id)}` }))
   ].sort((a, b) => a.d < b.d ? -1 : 1).slice(0, 8);
-  const meetings = P.all('meeting').filter(m => m.date && P.dayOf(m.date) >= today).sort((a, b) => a.date < b.date ? -1 : 1).slice(0, 5);
+  const meetings = P.upcomingMeetings().slice(0, 3);
+  const soonM = meetings.filter(m => P.meetingStart(m) - Date.now() < 24 * 3600000);
   const inbox = P.all('inbox').filter(i => i.status === 'À traiter');
   const recentDone = P.all('task').filter(t => P.isDone(t) && P.inWs(t)).sort((a, b) => (b.doneDate || b.updatedAt) > (a.doneDate || a.updatedAt) ? 1 : -1).slice(0, 6);
   const weekT = P.sortTasks(tasks.filter(t => (t.dueDate && t.dueDate <= weekEnd) || (t.plannedFor && t.plannedFor > today && t.plannedFor <= weekEnd))).slice(0, 8);
@@ -71,6 +72,7 @@ P.V.dashboard = () => {
   const lastBackup = P.S.meta.lastBackup;
   if (s.automations.backup && (!lastBackup || P.daysBetween(lastBackup, today) >= (Number(s.backupReminderDays) || 7)))
     alerts.push(`<div class="alert"><b>Sauvegarde :</b> ${lastBackup ? 'dernière sauvegarde le ' + e(P.fmtDate(lastBackup)) : 'aucune sauvegarde réalisée pour le moment'}. Vos données sont sur cet appareil uniquement. <a href="#/settings/backup">Sauvegarder maintenant</a></div>`);
+  soonM.forEach(m => alerts.push(`<div class="alert meet"><b>🔔 ${e(m.title)}</b> — ${e(P.countdown(m))}. <a href="#" data-act="meeting-prep" data-id="${m.id}">Préparer la réunion</a></div>`));
   if (inbox.length) alerts.push(`<div class="alert info">${inbox.length} demande(s) dans la boîte de réception à trier. <a href="#/inbox">Trier</a></div>`);
   const dueFu = fus.filter(f => s.automations.followupReminder && f.reminderDate && f.reminderDate <= today);
   if (dueFu.length) alerts.push(`<div class="alert">${dueFu.length} relance(s) prévue(s) aujourd'hui ou dépassée(s). <a href="#/list/followup">Voir</a></div>`);
@@ -103,7 +105,8 @@ P.V.dashboard = () => {
       ${card('▣ Projets actifs', active.length ? `<ul class="rel">${active.sort((a, b) => P.prioRank(a.priority) - P.prioRank(b.priority)).slice(0, 12).map(p => `<li>${P.prioBadge(p.priority, p.priorityConfirmed)} ${projLink(p)} ${P.statusBadge('projectStatuses', p.status)}</li>`).join('')}</ul>` : '<div class="empty">Aucun projet actif.</div>', { action: '<a href="#/projects" class="small">Tous</a>' })}
       ${card('↻ À reprendre', stale.length ? `<p class="muted small">Sans activité depuis ${days} jours ou plus.</p><ul class="rel">${stale.map(p => `<li>${projLink(p)} <span class="muted">· dernière activité ${e(P.fmtDate(P.lastActivity(p)))}</span></li>`).join('')}</ul>` : `<div class="empty">Aucun projet actif sans activité depuis ${days} jours.</div>`)}
       ${card('✓ Dernières réalisations', recentDone.length ? taskList(recentDone) : '<div class="empty">Les tâches terminées apparaîtront ici.</div>')}
-      ${card('🗓 Prochaines échéances et réunions', (upcoming.length || meetings.length) ? `<ul class="rel">${meetings.map(m => `<li>👥 ${e(P.fmtDateTime(m.date))} — ${P.refLink(m.id)}</li>`).join('')}${upcoming.map(u => `<li><span class="muted">${e(P.fmtDate(u.d))}</span> — ${u.html}</li>`).join('')}</ul>` : '<div class="empty">Aucune date renseignée. Les échéances seront ajoutées au fil de l\'eau.</div>')}
+      ${card('👥 Prochaines réunions', meetings.length ? meetings.map(P.meetingCard).join('') : '<div class="empty">Aucune réunion à venir.</div>', { action: '<a href="#/list/meeting" class="small">Toutes</a>' })}
+      ${card('🗓 Prochaines échéances', upcoming.length ? `<ul class="rel">${upcoming.map(u => `<li><span class="muted">${e(P.fmtDate(u.d))}</span> — ${u.html}</li>`).join('')}</ul>` : '<div class="empty">Aucune date renseignée. Les échéances seront ajoutées au fil de l\'eau.</div>')}
     </div>`;
 };
 
@@ -217,9 +220,9 @@ P.V.projects = (params) => {
 
 /* ---------- Fiche projet ---------- */
 const PTABS = [
-  ['overview', 'Vue d\'ensemble'], ['need', 'Besoin métier'], ['tasks', 'Tâches'], ['doc', 'Documentation'], ['sources', 'Sources'],
+  ['suivi', 'Où j\'en suis'], ['overview', 'Vue d\'ensemble'], ['need', 'Besoin métier'], ['tasks', 'Tâches'], ['doc', 'Documentation'], ['sources', 'Sources'],
   ['steps', 'Étapes techniques'], ['resources', 'Code et ressources'], ['tests', 'Tests'], ['decisions', 'Décisions'], ['meetings', 'Réunions'],
-  ['followups', 'Attentes'], ['journal', 'Journal'], ['issues', 'Erreurs'], ['portfolio', 'Portfolio'], ['history', 'Historique']
+  ['followups', 'Attentes'], ['journal', 'Journal'], ['issues', 'Erreurs'], ['history', 'Historique']
 ];
 const linkedTo = (r, id) => r.projectId === id || P.arr(r.projectIds).includes(id);
 P.projectCounts = p => ({
@@ -227,8 +230,7 @@ P.projectCounts = p => ({
   steps: P.all('step').filter(r => r.projectId === p.id).length, resources: P.all('resource').filter(r => linkedTo(r, p.id)).length,
   tests: P.all('test').filter(r => r.projectId === p.id).length, decisions: P.all('decision').filter(r => r.projectId === p.id).length,
   meetings: P.all('meeting').filter(r => linkedTo(r, p.id)).length, followups: P.all('followup').filter(r => r.projectId === p.id && P.followupOpen(r)).length,
-  journal: P.all('journal').filter(r => r.projectId === p.id).length, issues: P.all('issue').filter(r => r.projectId === p.id).length,
-  portfolio: P.all('portfolio').filter(r => r.projectId === p.id).length
+  journal: P.all('journal').filter(r => r.projectId === p.id).length, issues: P.all('issue').filter(r => r.projectId === p.id).length
 });
 const fieldBlock = (p, group, emptyMsg) => {
   const fs = P.ENT.project.fields.filter(f => f.g === group);
@@ -244,11 +246,11 @@ const relSection = (type, list, prefill, opts = {}) => {
 };
 P.V.project = (params, id, tab) => {
   const p = P.get(id); if (!p) return hdr('Projet introuvable', 'Il a peut-être été supprimé.') + '<a href="#/projects">← Retour aux projets</a>';
-  tab = tab || 'overview';
+  tab = tab || 'suivi';
   const c = P.projectCounts(p);
   const ws = P.get(P.workspaceOfProject(p));
   const crumbs = []; let cur = p.parentId ? P.get(p.parentId) : null, g = 0; while (cur && g++ < 10) { crumbs.unshift(`<a href="#/project/${cur.id}">${e(cur.code || cur.name)}</a>`); cur = cur.parentId ? P.get(cur.parentId) : null; }
-  const tabCount = { tasks: c.tasks, sources: c.sources, steps: c.steps, resources: c.resources, tests: c.tests, decisions: c.decisions, meetings: c.meetings, followups: c.followups, journal: c.journal, issues: c.issues, portfolio: c.portfolio };
+  const tabCount = { tasks: c.tasks, sources: c.sources, steps: c.steps, resources: c.resources, tests: c.tests, decisions: c.decisions, meetings: c.meetings, followups: c.followups, journal: c.journal, issues: c.issues };
   const pre = { projectId: p.id }, preM = { projectIds: [p.id] };
   let body = '';
   switch (tab) {
@@ -272,6 +274,7 @@ P.V.project = (params, id, tab) => {
       </div>`;
       break;
     }
+    case 'suivi': body = P.suiviHtml(p); break;
     case 'need': body = card('Besoin métier', fieldBlock(p, 'Besoin métier', 'Le besoin métier n\'est pas encore documenté.'), { action: `<button class="btn small" data-act="edit-group" data-id="${p.id}" data-group="Besoin métier">Modifier</button>` }); break;
     case 'doc': body = card('Documentation', fieldBlock(p, 'Documentation', 'Aucune documentation pour le moment.'), { action: `<button class="btn small" data-act="edit-group" data-id="${p.id}" data-group="Documentation">Modifier</button>` }) +
       `<p class="muted small">Pour documenter pas à pas comment le projet a été réalisé, utilisez l'onglet <a href="#/project/${p.id}/steps">Étapes techniques</a>.</p>`; break;
@@ -297,8 +300,6 @@ P.V.project = (params, id, tab) => {
     case 'followups': body = relSection('followup', P.all('followup').filter(r => r.projectId === p.id), pre, { cols: ['person', 'expected', 'requestDate', 'status'] }); break;
     case 'journal': body = relSection('journal', P.all('journal').filter(r => r.projectId === p.id).sort((a, b) => (b.date || '') > (a.date || '') ? 1 : -1), Object.assign({ date: P.today() }, pre), { cols: ['date', 'done', 'next'] }); break;
     case 'issues': body = relSection('issue', P.all('issue').filter(r => r.projectId === p.id), pre, { cols: ['title', 'technology', 'status'] }); break;
-    case 'portfolio': body = `<div class="kv-grid"><div class="kv"><dt>Statut portfolio du projet</dt><dd>${P.statusBadge('portfolioStatuses', p.portfolioStatus || 'Non évalué')}</dd></div></div>` +
-      relSection('portfolio', P.all('portfolio').filter(r => r.projectId === p.id), { projectId: p.id, publicTitle: '', technologies: p.technologies, status: p.portfolioStatus || 'Non évalué' }, { cols: ['publicTitle', 'status', 'permCaptures', 'permCode'] }); break;
     case 'history': {
       const ids = new Set([p.id]); const hist = P.S.history.filter(h => ids.has(h.recId) || h.projectId === p.id);
       body = card('Historique du projet et de ses éléments', P.historyHtml(hist, true)); break;
@@ -308,6 +309,93 @@ P.V.project = (params, id, tab) => {
     hdr(`${p.code ? `<span class="code">${e(p.code)}</span> ` : ''}${e(p.name)}`, `${P.statusBadge('projectStatuses', p.status)} ${P.prioBadge(p.priority, p.priorityConfirmed)} ${p.statusNote ? e(p.statusNote) : ''}`,
       `<button class="btn ghost" data-act="project-md" data-id="${p.id}" title="Exporter la fiche complète en Markdown">Exporter</button><button class="btn ghost" data-act="print">Imprimer / PDF</button><button class="btn ghost" data-new="project" data-prefill='${e(JSON.stringify({ parentId: p.id, workspaceId: P.workspaceOfProject(p) || '', level: 'Sous-projet' }))}'>+ Sous-projet</button><button class="btn primary" data-edit="${p.id}">Modifier</button>`) +
     `<nav class="tabs">${PTABS.map(([k, l]) => `<a href="#/project/${p.id}/${k}" class="${tab === k ? 'on' : ''}">${l}${tabCount[k] ? ` <span class="cnt">${tabCount[k]}</span>` : ''}</a>`).join('')}</nav>` + body;
+};
+
+/* ---------- Où j'en suis : résumé, point actuel, prochaine étape, chronologie ---------- */
+const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const monthLabel = d => { const [y, m] = String(d).slice(0, 7).split('-'); return `${MONTHS[Number(m) - 1] || ''} ${y}`; };
+const clip = (s, n) => { s = String(s || '').trim(); return s.length > n ? s.slice(0, n).trim() + '…' : s; };
+/** Tous les événements datés d'un projet (et de ses sous-projets), du plus récent au plus ancien. */
+P.projectTimeline = p => {
+  const ids = new Set([p.id, ...P.descendants(p.id).map(x => x.id)]);
+  const mine = r => ids.has(r.projectId) || P.arr(r.projectIds).some(i => ids.has(i));
+  const sub = r => { const pid = r.projectId || P.arr(r.projectIds).find(i => ids.has(i)); return pid && pid !== p.id ? P.get(pid) : null; };
+  const ev = [];
+  const add = (date, kind, icon, title, body, rec, extra = {}) => ev.push(Object.assign({ date: date ? String(date).slice(0, 10) : '', kind, icon, title, body, id: rec ? rec.id : '', sub: rec ? sub(rec) : null }, extra));
+  P.all('journal').filter(mine).forEach(j => add(j.date || j.createdAt, 'journal', '✎', 'Avancée', j.done, j, { result: j.result, difficulty: j.difficulty, blocker: j.blocker, next: j.next }));
+  P.all('task').filter(mine).filter(P.isDone).forEach(t => add(t.doneDate, 'task', '✓', 'Tâche terminée', t.title + (t.result ? ' — ' + clip(t.result, 160) : ''), t));
+  P.all('decision').filter(mine).forEach(d => add(d.date, 'decision', '⚖', `Décision · ${d.status || ''}`, d.title + (d.decision ? ' — ' + clip(d.decision, 160) : ''), d));
+  P.all('test').filter(mine).forEach(t => add(t.date, 'test', '🧪', `Test · ${t.status || ''}`, t.title + (t.conclusion ? ' — ' + clip(t.conclusion, 160) : ''), t));
+  P.all('meeting').filter(mine).filter(m => m.date && String(m.date).slice(0, 10) <= P.today()).forEach(m => add(m.date, 'meeting', '👥', 'Réunion', m.title, m));
+  P.all('followup').filter(mine).forEach(f => {
+    if (f.requestDate) add(f.requestDate, 'followup', '⏳', `Demande à ${f.person || '?'}`, f.expected, f);
+    if (f.answerDate) add(f.answerDate, 'followup', '↩', `Réponse de ${f.person || '?'}`, f.answer || f.expected, f);
+  });
+  if (p.launchDate) add(p.launchDate, 'status', '🚀', 'Lancement du projet', '', null);
+  if (p.closedDate) add(p.closedDate, 'status', '🏁', 'Clôture du projet', p.status || '', null);
+  P.S.history.filter(h => h.recId === p.id && h.action === 'update' && h.changes && h.changes.status).forEach(h => {
+    const [a, b] = h.changes.status; add(h.at, 'status', '↻', 'Changement de statut', `${a || '—'} → ${b || '—'}`, null);
+  });
+  return ev.sort((a, b) => (b.date || '') > (a.date || '') ? 1 : (b.date || '') < (a.date || '') ? -1 : 0);
+};
+const KIND_LABEL = { journal: 'Avancées', task: 'Tâches terminées', decision: 'Décisions', test: 'Tests', meeting: 'Réunions', followup: 'Échanges', status: 'Statut' };
+const evHtml = x => `<li class="tl-ev k-${x.kind}"><span class="tl-ic">${x.icon}</span><div class="tl-c">
+  <div class="tl-h"><b>${e(x.title)}</b>${x.sub ? ` <span class="code small">${e(x.sub.code || x.sub.name)}</span>` : ''}<span class="tl-d">${x.date ? e(P.fmtDate(x.date)) : ''}</span>${x.id ? `<button class="btn small ghost" data-edit="${x.id}" title="Ouvrir / modifier">✎</button>` : ''}</div>
+  ${x.body ? `<div class="tl-t">${e(x.body)}</div>` : ''}
+  ${x.result ? `<div class="tl-x"><span>Résultat</span> ${e(x.result)}</div>` : ''}${x.difficulty ? `<div class="tl-x"><span>Difficulté</span> ${e(x.difficulty)}</div>` : ''}
+  ${x.blocker ? `<div class="tl-x red-text"><span>Blocage</span> ${e(x.blocker)}</div>` : ''}${x.next ? `<div class="tl-x"><span>Ensuite</span> ${e(x.next)}</div>` : ''}</div></li>`;
+P.suiviHtml = p => {
+  const tasks = P.all('task').filter(t => t.projectId === p.id);
+  const doneN = tasks.filter(P.isDone).length;
+  const actionable = P.sortTasks(tasks.filter(t => P.taskState(t) === 'actionable'));
+  const stuck = tasks.filter(t => ['blocked', 'waiting'].includes(P.taskState(t)));
+  const fus = P.all('followup').filter(f => f.projectId === p.id && P.followupOpen(f));
+  const journal = P.all('journal').filter(j => j.projectId === p.id).sort((a, b) => (b.date || '') > (a.date || '') ? 1 : -1);
+  const lastJ = journal[0];
+  const tl = P.projectTimeline(p);
+  const edit = `<button class="btn small" data-act="edit-group" data-id="${p.id}" data-group="Où j'en suis">Modifier</button>`;
+  // 1. Ce qu'il faut faire
+  const briefSrc = p.brief ? null : [['objective', 'Objectif'], ['description', 'Description'], ['initialRequest', 'Demande initiale']].find(([k]) => p[k]);
+  const brief = p.brief ? `<div class="md lead">${P.md(p.brief)}</div>` : briefSrc ? `<p class="lead">${e(p[briefSrc[0]])}</p><p class="muted small">Repris du champ « ${briefSrc[1]} ». Écris ton propre résumé avec <b>Modifier</b> : quoi, pour qui, avec quoi, livré sous quelle forme.</p>` : '<div class="empty">Résumé à écrire : ce qu\'il faut faire, pour qui, avec quelles données, et ce qu\'on doit livrer.</div>';
+  const extra = [['scope', 'Périmètre'], ['successCriteria', 'Critères de réussite'], ['requester', 'Demandeur']].filter(([k]) => p[k]).map(([k, l]) => `<div class="kv"><dt>${l}</dt><dd>${e(p[k])}</dd></div>`).join('');
+  // 2. Où j'en suis
+  const pct = tasks.length ? Math.round(doneN / tasks.length * 100) : 0;
+  const state = (p.currentState ? `<div class="md">${P.md(p.currentState)}</div><p class="muted small">${p.currentStateDate ? `Point écrit le ${e(P.fmtDate(p.currentStateDate))}` : 'Point non daté'}${lastJ && lastJ.date > (p.currentStateDate || '') ? ` · une avancée plus récente a été notée le ${e(P.fmtDate(lastJ.date))} (voir ci-dessous)` : ''}.</p>`
+      : lastJ ? `<p><span class="muted small">Dernière avancée notée le ${e(P.fmtDate(lastJ.date))} :</span><br>${e(lastJ.done)}</p><p class="muted small">Pour un point plus complet, écris « Où j'en suis » avec <b>Modifier</b>.</p>`
+      : '<div class="empty">Aucun point écrit et aucune avancée notée. Commence par noter une avancée ci-dessous.</div>');
+  const progress = `<div class="kv"><dt>Avancement factuel</dt><dd>${tasks.length ? `${doneN} tâche(s) terminée(s) sur ${tasks.length}<div class="bar"><i style="width:${pct}%"></i></div>` : 'Aucune tâche enregistrée'}</dd></div>`;
+  const waitHtml = (stuck.length || fus.length) ? `<h4 class="grp">Ce qui bloque ou attend</h4><ul class="rel">${fus.map(f => `<li>⏳ ${P.refLink(f.id)}</li>`).join('')}${stuck.map(t => `<li>⛔ ${P.refLink(t.id)}${t.blockReason ? ` <span class="muted small">— ${e(t.blockReason)}</span>` : ''}</li>`).join('')}</ul>` : '';
+  // 3. Prochaine étape
+  const nextFromJ = !p.nextStep && lastJ && lastJ.next ? lastJ : null;
+  const nextHtml = (p.nextStep ? `<p class="next-step">→ ${e(p.nextStep)}</p>${p.nextStepDate ? `<p class="muted small">Notée le ${e(P.fmtDate(p.nextStepDate))}.</p>` : ''}`
+      : nextFromJ ? `<p class="next-step">→ ${e(nextFromJ.next)}</p><p class="muted small">Tirée de l'avancée du ${e(P.fmtDate(nextFromJ.date))}.</p>`
+      : '<p class="muted">Pas de prochaine étape écrite.</p>') +
+    (actionable.length ? `<h4 class="grp">Tâches réalisables maintenant</h4>${taskList(actionable.slice(0, 3), { noProject: true })}${actionable.length > 3 ? `<a class="small" href="#/project/${p.id}/tasks">+ ${actionable.length - 3} autre(s)</a>` : ''}` : '');
+  // 4. Noter une avancée (→ Journal de travail)
+  const form = `<form class="capture progress-form" data-quick="progress" data-project="${p.id}">
+    <label class="fld full"><span>Qu'est-ce qui a avancé ?</span><textarea name="done" rows="3" placeholder="ex. Calcul des absences maladie terminé, vérifié sur 3 agents. Reste l'extrapolation du taux." required></textarea></label>
+    <div class="form-grid"><label class="fld"><span>Date</span><input type="date" name="date" value="${P.today()}"></label>
+    <label class="fld"><span>Prochaine étape (remplace celle affichée)</span><input name="next" placeholder="facultatif"></label></div>
+    <details class="more"><summary>Résultat, blocage (facultatif)</summary><div class="form-grid"><label class="fld"><span>Résultat obtenu</span><input name="result"></label><label class="fld"><span>Blocage</span><input name="blocker"></label></div></details>
+    <div class="row"><span class="muted small">Enregistré dans le <a href="#/list/journal">Journal de travail</a>, rattaché à ce projet.</span><span class="spacer"></span><button class="btn primary">Noter l'avancée</button></div></form>`;
+  // 5. Chronologie
+  const kinds = [...new Set(tl.map(x => x.kind))];
+  const dated = tl.filter(x => x.date), undated = tl.filter(x => !x.date);
+  let lastM = '', shown = 0;
+  const items = dated.map(x => { const m = x.date.slice(0, 7); const head = m !== lastM ? `<li class="tl-m">${e(monthLabel(x.date))}</li>` : ''; lastM = m; shown++; return head + evHtml(x); }).join('');
+  const timeline = tl.length ? `<div class="tl-filter">${kinds.map(k => `<label class="chip"><input type="checkbox" checked data-tlk="${k}"> ${KIND_LABEL[k]} <span class="cnt">${tl.filter(x => x.kind === k).length}</span></label>`).join('')}</div>
+      <ul class="timeline">${items}${undated.length ? `<li class="tl-m nd">Date non renseignée</li>${undated.map(evHtml).join('')}` : ''}</ul>`
+    : '<div class="empty">Rien n\'est encore daté pour ce projet. Chaque avancée notée, tâche terminée, décision ou test apparaîtra ici.</div>';
+  return `<div class="suivi">
+    <div class="grid-2">
+      ${card('📌 Ce qu\'il faut faire', brief + (extra ? `<dl class="kv-grid">${extra}</dl>` : ''), { action: edit, cls: 'suivi-brief' })}
+      ${card('📍 Où j\'en suis', `<div class="row wrap">${P.statusBadge('projectStatuses', p.status)} ${p.statusNote ? `<span class="muted">${e(p.statusNote)}</span>` : ''}</div>${state}<dl class="kv-grid">${progress}</dl>${waitHtml}`, { action: edit, cls: 'suivi-state' })}
+      ${card('→ Prochaine étape', nextHtml, { cls: 'suivi-next' })}
+      ${card('✎ Noter une avancée', form, { cls: 'suivi-add' })}
+    </div>
+    ${p.uncertain ? card('À confirmer', `<div class="md">${P.md(p.uncertain)}</div>`, { cls: 'tbc-card' }) : ''}
+    ${card('🗓 Avancées et évolutions', timeline, { action: `<span class="muted small">${tl.length} événement(s)</span>` })}
+  </div>`;
 };
 
 /* ---------- Ce qu'il me reste (vue mobile, par projet) ---------- */
@@ -396,7 +484,6 @@ const LIST_INTRO = {
   skill: 'Niveau autoévalué (jamais calculé automatiquement) et preuves concrètes.',
   learning: 'Concepts à approfondir, avec exemples, exercices et notes.',
   certification: 'Objectifs de certification, programme, ressources, examens blancs.',
-  portfolio: 'Version publique et anonymisée de vos réalisations, avec des autorisations distinctes pour les captures, données, résultats et code.',
   workspace: 'Espaces configurables : créez-en, désactivez-les ou archivez-les sans toucher au code.',
   template: 'Modèles réutilisables de phases et tâches.'
 };
@@ -568,7 +655,7 @@ const LIST_KEYS = [
   ['projectStatuses', 'Statuts des projets', true, P.PROJECT_CATS], ['taskStatuses', 'Statuts des tâches', true, P.TASK_CATS],
   ['priorities', 'Priorités (nom | signification)', true, null], ['taskTypes', 'Types de tâches'], ['projectLevels', 'Niveaux de hiérarchie'],
   ['confidentiality', 'Classifications de confidentialité'], ['decisionStatuses', 'Statuts des décisions'], ['followupStatuses', 'Statuts des attentes', true, { open: 'Ouverte', closed: 'Clôturée' }],
-  ['portfolioStatuses', 'Statuts portfolio'], ['permissionStatuses', 'Statuts d\'autorisation (portfolio)'], ['sourceTypes', 'Types de sources'], ['sourceLevels', 'Niveaux de sources'],
+  ['sourceTypes', 'Types de sources'], ['sourceLevels', 'Niveaux de sources'],
   ['resourceTypes', 'Types de ressources'], ['resourceStatuses', 'Statuts des ressources'], ['testStatuses', 'Statuts des tests', true, { ok: 'Réussi', ko: 'Échoué', partial: 'Partiel' }],
   ['issueStatuses', 'Statuts des erreurs'], ['skillLevels', 'Niveaux de compétence'], ['learningStatuses', 'Statuts d\'apprentissage'], ['certStatuses', 'Statuts des certifications'], ['meetingKinds', 'Types de réunions']
 ];
@@ -592,7 +679,8 @@ P.V.settings = (params, sub) => {
     card('Zone sensible', `<div class="row wrap"><button class="btn danger" data-act="wipe">Effacer toutes les données de cet appareil</button></div><p class="muted small">Faites d'abord une sauvegarde. Cette action est irréversible.</p>`, { cls: 'danger-card' });
   if (sub === 'prefs') body = card('Affichage', `<label class="fld"><span>Prénom affiché dans l'accueil</span><input type="text" data-pref="userName" value="${e(s.userName || '')}" placeholder="ex. Angie"></label><label class="fld"><span>Thème</span><select data-pref="theme">${[['auto', 'Automatique (système)'], ['light', 'Clair'], ['dark', 'Sombre']].map(([v, l]) => `<option value="${v}" ${s.theme === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`) +
     card('Rappels et signalements', `<p class="muted small">Tous les rappels sont affichés dans l'application, sans notification intrusive. Ils peuvent être désactivés.</p>
-      ${[['inactive', 'Signaler les projets sans activité récente'], ['overdue', 'Afficher les tâches en retard'], ['followupReminder', 'Rappeler les relances prévues'], ['backup', 'Rappeler de faire une sauvegarde'], ['portfolioAfterClose', 'Proposer la fiche portfolio à la clôture d\'un projet']].map(([k, l]) => `<label class="fld inline"><span>${l}</span><label class="switch"><input type="checkbox" data-auto="${k}" ${s.automations[k] ? 'checked' : ''}><span></span></label></label>`).join('')}
+      ${[['inactive', 'Signaler les projets sans activité récente'], ['overdue', 'Afficher les tâches en retard'], ['followupReminder', 'Rappeler les relances prévues'], ['backup', 'Rappeler de faire une sauvegarde'], ['meetingReminder', 'Rappels de réunion (dans l\'application)']].map(([k, l]) => `<label class="fld inline"><span>${l}</span><label class="switch"><input type="checkbox" data-auto="${k}" ${s.automations[k] ? 'checked' : ''}><span></span></label></label>`).join('')}
+      <p class="small">Sur téléphone, les rappels fiables passent par votre calendrier : bouton <b>📅</b> d'une réunion (rappel la veille + avant la réunion, même application fermée). <button class="btn small ghost" data-act="notif-perm">Autoriser les notifications</button> (affichées quand Pilotage est ouvert).</p>
       <label class="fld"><span>Projet considéré inactif après (jours)</span><input type="number" min="1" data-pref="inactivityDays" value="${e(s.inactivityDays)}"></label>
       <label class="fld"><span>Rappel de sauvegarde après (jours)</span><input type="number" min="1" data-pref="backupReminderDays" value="${e(s.backupReminderDays)}"></label>`);
   if (sub === 'history') {
@@ -612,8 +700,8 @@ P.projectMd = p => {
   const L = []; const fv = (f, v) => P.plainValue(f, v);
   L.push(`# ${P.titleOf(p)}\n`);
   const sec = (title, fields, rec) => { const rows = fields.filter(f => fv(f, rec[f.k])); if (!rows.length) return; L.push(`## ${title}\n`); rows.forEach(f => { const v = fv(f, rec[f.k]); L.push(['md', 'textarea'].includes(f.t) || v.includes('\n') ? `**${f.l}**\n\n${v}\n` : `- **${f.l}** : ${v}`); }); L.push(''); };
-  ['Général', 'Besoin métier', 'Documentation'].forEach(g => sec(g, P.ENT.project.fields.filter(f => f.g === g), p));
-  const related = [['task', 'Tâches', r => r.projectId === p.id], ['step', 'Étapes techniques', r => r.projectId === p.id], ['source', 'Sources de données', r => linkedTo(r, p.id)], ['resource', 'Code et ressources', r => linkedTo(r, p.id)], ['test', 'Tests', r => r.projectId === p.id], ['decision', 'Décisions', r => r.projectId === p.id], ['meeting', 'Réunions', r => linkedTo(r, p.id)], ['followup', 'Attentes', r => r.projectId === p.id], ['journal', 'Journal', r => r.projectId === p.id], ['issue', 'Erreurs', r => r.projectId === p.id], ['portfolio', 'Portfolio', r => r.projectId === p.id]];
+  ['Où j\'en suis', 'Général', 'Besoin métier', 'Documentation'].forEach(g => sec(g, P.ENT.project.fields.filter(f => f.g === g), p));
+  const related = [['task', 'Tâches', r => r.projectId === p.id], ['step', 'Étapes techniques', r => r.projectId === p.id], ['source', 'Sources de données', r => linkedTo(r, p.id)], ['resource', 'Code et ressources', r => linkedTo(r, p.id)], ['test', 'Tests', r => r.projectId === p.id], ['decision', 'Décisions', r => r.projectId === p.id], ['meeting', 'Réunions', r => linkedTo(r, p.id)], ['followup', 'Attentes', r => r.projectId === p.id], ['journal', 'Journal', r => r.projectId === p.id], ['issue', 'Erreurs', r => r.projectId === p.id]];
   related.forEach(([t, title, fn]) => {
     const list = P.all(t).filter(fn); if (!list.length) return;
     L.push(`## ${title}\n`);
