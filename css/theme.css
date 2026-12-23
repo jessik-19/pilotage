@@ -163,3 +163,63 @@ details.rem .cnt { background: color-mix(in srgb, var(--c) 16%, transparent); co
 .seg.pills { flex-wrap: nowrap; }
 .seg.pills a { padding: .38rem .85rem; white-space: nowrap; }
 @media (max-width: 600px) { .seg.pills { width: 100%; } .seg.pills a { flex: 1; text-align: center; } .toolbar.wrap > .seg.pills { flex-basis: 100%; } }
+
+/* Réunions */
+.mcard { display: flex; gap: .9rem; align-items: center; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); padding: .75rem .9rem; margin-bottom: .7rem; }
+.card .mcard { box-shadow: none; background: var(--surface-2); }
+.mcard.soon { background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--grad) border-box; border: 2px solid transparent; }
+.mc-date { flex-shrink: 0; width: 62px; text-align: center; border-radius: 14px; padding: .4rem .2rem; background: var(--grad); color: #fff; display: flex; flex-direction: column; line-height: 1.15; }
+.mc-date b { font-size: 1.35rem; } .mc-date span { font-size: .72rem; opacity: .92; text-transform: uppercase; }
+.mcard.nodate .mc-date { background: var(--grey-bg); color: var(--muted); }
+.mc-main { flex: 1; min-width: 0; cursor: pointer; }
+.mc-t { font-weight: 600; }
+.mc-meta { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; margin-top: .2rem; }
+.mc-ag { margin-top: .25rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-act { display: flex; gap: .35rem; flex-shrink: 0; }
+.prep { display: grid; gap: .7rem; }
+.prep-s { background: var(--grad-soft); border-radius: 14px; padding: .7rem .9rem; }
+.prep-s h5 { margin: 0 0 .35rem; font-size: .92rem; }
+.prep-s ul { margin: 0; padding-left: 1.1rem; } .prep-s li { margin: .15rem 0; }
+.alert.meet { background: var(--violet-bg); } .alert.meet::before { content: ''; }
+.tbl .act-col { width: 1%; white-space: nowrap; text-align: right; }
+.edit-btn { color: var(--primary); }
+@media (max-width: 600px) {
+  .mcard { flex-wrap: wrap; } .mc-act { width: 100%; } .mc-act .btn { flex: 1; }
+  .tbl.sortable td.act-col { justify-content: flex-end; } .tbl.sortable td.act-col::before { content: none; }
+}
+
+/* ---------- Où j'en suis (v1.3) ---------- */
+.suivi .card-h h2 { font-size: 1.05rem; }
+.suivi-brief { border-top: 4px solid var(--violet); }
+.suivi-state { border-top: 4px solid var(--pink); }
+.suivi-next { border-top: 4px solid var(--coral); }
+.suivi-add { border-top: 4px solid var(--teal); }
+.next-step { font-size: 1.08rem; font-weight: 600; margin: .2rem 0; color: var(--text); }
+.bar { height: 8px; border-radius: 99px; background: var(--surface-2); margin-top: .35rem; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--grad); border-radius: 99px; }
+.progress-form { box-shadow: none; margin: 0; padding: .4rem 0 0; border: 0; background: none; }
+.progress-form textarea { width: 100%; }
+.tl-filter { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .8rem; }
+.tl-filter .chip { cursor: pointer; padding: .2rem .6rem; border-radius: 99px; }
+.tl-filter input { accent-color: var(--primary); }
+.timeline { list-style: none; margin: 0; padding: 0 0 0 .4rem; border-left: 2px solid var(--border); }
+.timeline .tl-m { margin: 1rem 0 .4rem -.4rem; padding-left: .9rem; font-weight: 700; text-transform: capitalize; color: var(--primary); font-size: .9rem; }
+.timeline .tl-m:first-child { margin-top: 0; }
+.tl-ev { display: flex; gap: .6rem; padding: .45rem 0 .45rem .2rem; margin-left: -1.05rem; }
+.tl-ic { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; display: grid; place-items: center; font-size: .85rem; background: var(--surface); border: 2px solid var(--border); }
+.tl-ev.k-journal .tl-ic { border-color: var(--teal); background: var(--teal-bg); }
+.tl-ev.k-task .tl-ic { border-color: var(--green); background: var(--green-bg); color: var(--green); }
+.tl-ev.k-decision .tl-ic { border-color: var(--violet); background: var(--violet-bg); }
+.tl-ev.k-test .tl-ic { border-color: var(--blue); background: var(--blue-bg); }
+.tl-ev.k-meeting .tl-ic, .tl-ev.k-followup .tl-ic { border-color: var(--amber); background: var(--amber-bg); }
+.tl-ev.k-status .tl-ic { border-color: var(--pink); background: var(--pink-bg); }
+.tl-c { flex: 1; min-width: 0; }
+.tl-h { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
+.tl-h .tl-d { margin-left: auto; color: var(--muted); font-size: .8rem; }
+.tl-h .btn { padding: 0 .4rem; }
+.tl-t { margin-top: .15rem; white-space: pre-wrap; }
+.tl-x { font-size: .88rem; margin-top: .15rem; }
+.tl-x span { display: inline-block; min-width: 4.6rem; color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .03em; }
+@media (max-width: 700px) { .suivi .grid-2 { grid-template-columns: 1fr; } .tl-h .tl-d { margin-left: 0; width: 100%; order: 3; } }
+.tl-ev[hidden] { display: none; }
+.timeline .tl-m.nd { text-transform: none; }
